@@ -1,0 +1,511 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PhySR-FNO: Numerical Method and Physics-Informed Neural Network Approaches for Two-Phase Flow in Heterogeneous Oil Reservoirs</title>
+<meta name="description" content="Comparative study of a finite-difference solver, an enhanced PINN (ePINN) and physics-informed super-resolution models for oil displacement by water in heterogeneous reservoirs. We propose PhySR-FNO, a physics-informed super-resolution model built on the Fourier neural operator.">
+<meta property="og:title" content="PhySR-FNO: physics-informed super-resolution for two-phase flow in oil reservoirs">
+<meta property="og:description" content="Reconstructing high-resolution pressure and water-saturation fields from coarse numerical solutions with a physics-informed Fourier neural operator.">
+<meta property="og:image" content="static/img/physr_fno_architecture.jpg">
+<meta property="og:type" content="website">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"
+  onload="renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'\\(',right:'\\)',display:false}],throwOnError:false});"></script>
+<style>
+:root{
+  --bg:#fbfaf7; --surface:#ffffff; --ink:#1b1f23; --ink-2:#4a525b; --ink-3:#757d86;
+  --rule:#e4e1da; --accent:#0e5a6b; --accent-soft:#e3eff1; --oil:#3b2f1e;
+  --series-1:#257de0; --max:1080px; --text:720px;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font:17px/1.65 "Source Serif 4","Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;
+  -webkit-font-smoothing:antialiased}
+.sans,h1,h2,h3,nav,.btn,table,figcaption,.stat,.authors,.affil,.chart,.kicker,footer{
+  font-family:ui-sans-serif,-apple-system,"Segoe UI",Inter,Helvetica,Arial,sans-serif}
+a{color:var(--accent)}
+img{max-width:100%;height:auto;display:block}
+
+/* nav */
+nav{position:sticky;top:0;z-index:10;background:rgba(251,250,247,.92);backdrop-filter:saturate(1.4) blur(8px);
+  border-bottom:1px solid var(--rule);font-size:14px}
+nav .inner{max-width:var(--max);margin:0 auto;padding:10px 24px;display:flex;gap:22px;align-items:center;overflow-x:auto;white-space:nowrap}
+nav .brand{font-weight:700;color:var(--ink);text-decoration:none;margin-right:auto;letter-spacing:.01em}
+nav a{color:var(--ink-2);text-decoration:none}
+nav a:hover{color:var(--accent)}
+
+/* hero */
+header.hero{max-width:var(--max);margin:0 auto;padding:64px 24px 24px;text-align:center}
+.kicker{display:inline-block;font-size:12.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--accent);
+  background:var(--accent-soft);padding:4px 10px;border-radius:999px;margin-bottom:18px;font-weight:600}
+h1{font-size:clamp(28px,4.2vw,44px);line-height:1.15;margin:0 auto 22px;max-width:920px;letter-spacing:-.015em;font-weight:700}
+.authors{font-size:18px;margin:0 0 6px}
+.authors a{color:var(--ink);text-decoration:none;border-bottom:1px solid var(--rule)}
+.authors a:hover{border-color:var(--accent)}
+.affil{color:var(--ink-2);font-size:15px;margin:0 0 4px}
+.affil.small{font-size:13.5px;color:var(--ink-3)}
+.buttons{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin:26px 0 8px}
+.btn{display:inline-flex;align-items:center;gap:8px;padding:9px 18px;border-radius:999px;background:var(--ink);color:#fff;
+  text-decoration:none;font-size:14.5px;font-weight:600;border:1px solid var(--ink)}
+.btn:hover{background:var(--accent);border-color:var(--accent)}
+.btn.ghost{background:transparent;color:var(--ink)}
+.btn.ghost:hover{color:#fff}
+.btn.disabled{background:transparent;color:var(--ink-3);border-color:var(--rule);cursor:default}
+.btn svg{width:16px;height:16px}
+
+/* layout */
+section{max-width:var(--max);margin:0 auto;padding:44px 24px}
+section > .prose{max-width:var(--text);margin:0 auto}
+h2{font-size:26px;margin:0 0 18px;letter-spacing:-.01em}
+h2 .num{color:var(--accent);font-weight:600;margin-right:10px}
+h3{font-size:18px;margin:30px 0 8px}
+p{margin:0 0 14px}
+hr.sep{border:0;border-top:1px solid var(--rule);max-width:var(--max);margin:0 auto}
+
+figure{margin:26px auto;background:var(--surface);border:1px solid var(--rule);border-radius:14px;padding:16px}
+figure.wide{max-width:var(--max)}
+figure.mid{max-width:860px}
+figure.narrow{max-width:560px}
+figure img{border-radius:6px;margin:0 auto}
+figcaption{font-size:14px;color:var(--ink-2);margin-top:12px;line-height:1.5}
+figcaption b{color:var(--ink)}
+
+.teaser{max-width:var(--max);margin:8px auto 0;padding:0 24px}
+.teaser figure{margin:0}
+
+/* highlights */
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;max-width:var(--max);margin:0 auto}
+.stat{background:var(--surface);border:1px solid var(--rule);border-radius:14px;padding:18px 18px 16px}
+.stat .v{font-size:32px;font-weight:700;letter-spacing:-.02em;color:var(--ink);line-height:1.1}
+.stat .v small{font-size:16px;font-weight:600;color:var(--ink-2)}
+.stat .l{font-size:13.5px;color:var(--ink-2);margin-top:6px;line-height:1.4}
+
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px;margin:18px 0}
+.card{background:var(--surface);border:1px solid var(--rule);border-radius:14px;padding:18px 20px}
+.card h4{margin:0 0 6px;font:700 15.5px/1.3 ui-sans-serif,-apple-system,"Segoe UI",Inter,Helvetica,Arial,sans-serif}
+.card p{font-size:15.5px;margin:0;color:var(--ink-2)}
+.tag{display:inline-block;font:600 11px/1 ui-sans-serif,-apple-system,"Segoe UI",Helvetica,sans-serif;letter-spacing:.06em;text-transform:uppercase;
+  padding:4px 7px;border-radius:5px;background:var(--accent-soft);color:var(--accent);margin-bottom:8px}
+.tag.ours{background:var(--accent);color:#fff}
+
+.eq{background:var(--surface);border:1px solid var(--rule);border-radius:12px;padding:6px 16px;margin:14px 0;overflow-x:auto}
+
+/* tables */
+.tbl-wrap{overflow-x:auto;margin:16px auto 6px;max-width:var(--text)}
+.tbl-wrap.wide{max-width:860px}
+table{border-collapse:collapse;width:100%;font-size:14.5px;background:var(--surface);border:1px solid var(--rule);border-radius:12px;overflow:hidden}
+caption{caption-side:top;text-align:left;font-size:13.5px;color:var(--ink-2);padding:0 2px 8px;font-weight:600}
+th,td{padding:9px 12px;text-align:right;border-bottom:1px solid var(--rule);font-variant-numeric:tabular-nums;white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+thead th{background:#f3f1ec;font-weight:600;color:var(--ink)}
+tbody tr:last-child td{border-bottom:0}
+tr.ours td{background:var(--accent-soft);font-weight:600}
+.note{font-size:13.5px;color:var(--ink-3);max-width:var(--text);margin:4px auto 0}
+
+/* bar chart */
+.chart{max-width:860px;margin:22px auto 0;background:var(--surface);border:1px solid var(--rule);border-radius:14px;padding:18px 20px 14px;position:relative}
+.chart .title{font-size:15px;font-weight:600;margin:0 0 2px}
+.chart .sub{font-size:13px;color:var(--ink-2);margin:0 0 14px}
+.charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:26px}
+.chart h5{font-size:13px;font-weight:600;color:var(--ink-2);margin:0 0 8px}
+.bar-row{display:grid;grid-template-columns:86px 1fr;align-items:center;gap:10px;height:30px;font-size:13px;color:var(--ink)}
+.bar-row .lab{text-align:right;color:var(--ink-2)}
+.bar-row.ours .lab{color:var(--ink);font-weight:700}
+.bar-track{position:relative;height:100%;display:flex;align-items:center;cursor:default}
+.bar{height:14px;background:var(--series-1);border-radius:0 4px 4px 0;min-width:2px}
+.bar-val{margin-left:8px;font-size:12.5px;color:var(--ink-2);font-variant-numeric:tabular-nums}
+.bar-row.ours .bar-val{color:var(--ink);font-weight:600}
+.bar-track:hover .bar{filter:brightness(.88)}
+.axis{border-left:1px solid var(--rule)}
+.tip{position:absolute;pointer-events:none;background:var(--ink);color:#fff;font-size:12.5px;line-height:1.4;padding:7px 10px;border-radius:7px;opacity:0;transition:opacity .12s;white-space:nowrap;z-index:5}
+
+/* bibtex */
+pre.bib{background:#1e2227;color:#e6e6e6;border-radius:12px;padding:18px 20px;overflow-x:auto;font:13.5px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;position:relative;margin:0}
+.copy{position:absolute;top:10px;right:10px;font:600 12px ui-sans-serif,-apple-system,Helvetica,sans-serif;background:#3a4048;color:#fff;border:0;border-radius:6px;padding:6px 10px;cursor:pointer}
+.copy:hover{background:var(--accent)}
+
+ol.contrib{padding-left:22px}
+ol.contrib li{margin-bottom:8px}
+
+footer{border-top:1px solid var(--rule);color:var(--ink-3);font-size:13.5px;text-align:center;padding:30px 24px 46px}
+footer p{max-width:var(--text);margin:0 auto 8px}
+
+@media (max-width:640px){
+  body{font-size:16px}
+  header.hero{padding-top:40px}
+  section{padding:34px 18px}
+  figure{padding:10px}
+}
+</style>
+</head>
+<body>
+
+<nav aria-label="Sections">
+  <div class="inner">
+    <a class="brand" href="#top">PhySR-FNO</a>
+    <a href="#abstract">Abstract</a>
+    <a href="#model">Model</a>
+    <a href="#methods">Methods</a>
+    <a href="#experiments">Experiments</a>
+    <a href="#results">Results</a>
+    <a href="#conclusions">Conclusions</a>
+    <a href="#citation">Citation</a>
+  </div>
+</nav>
+
+<header class="hero" id="top">
+  <div class="kicker">IEEE Access · 2026</div>
+  <h1>Numerical Method and Physics-Informed Neural Network Approaches for Two-Phase Flow Problems in Heterogeneous Oil Reservoirs</h1>
+  <p class="authors">
+    <a href="https://github.com/Gamershmidt">Sofia A. Gamershmidt</a><sup>1</sup>,&nbsp;
+    Ivan V. Konyukhov<sup>1,*</sup>,&nbsp;
+    Vladimir M. Konyukhov<sup>1</sup>
+  </p>
+  <p class="affil"><sup>1</sup>Research Center of the Artificial Intelligence Institute, Innopolis University, Innopolis, Russia</p>
+  <p class="affil small"><sup>*</sup>Corresponding author: <a href="mailto:i.konyukhov@innopolis.ru">i.konyukhov@innopolis.ru</a></p>
+
+  <div class="buttons">
+    <span class="btn disabled" title="The paper link will be added after publication">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>
+      Paper (coming soon)
+    </span>
+    <a class="btn" href="https://github.com/Gamershmidt/PhySR-FNO-superresolution-on-two-phase-water-oil-filtration-problem">
+      <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2.2c-3.3.7-4-1.4-4-1.4-.6-1.4-1.4-1.8-1.4-1.8-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.7-1.6-2.7-.3-5.5-1.3-5.5-6 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0C17.3 4.7 18.3 5 18.3 5c.7 1.7.2 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .5z"/></svg>
+      Code
+    </a>
+    <a class="btn ghost" href="#citation">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 21c3 0 7-1 7-8V5H3v8h4"/><path d="M14 21c3 0 7-1 7-8V5h-7v8h4"/></svg>
+      BibTeX
+    </a>
+  </div>
+</header>
+
+<div class="teaser">
+  <figure class="wide">
+    <img src="static/img/physr_fno_animation.gif" alt="Animation: low-resolution pressure and saturation fields, PhySR-FNO super-resolved fields, high-resolution numerical reference, and absolute error, over 30 time frames." loading="eager">
+    <figcaption><b>PhySR-FNO in action.</b> From left to right: low-resolution input, PhySR-FNO super-resolution, high-resolution reference computed by the numerical method, and absolute error. Upper row: pressure \(P\); lower row: water saturation \(S\). Ten low-resolution frames are reconstructed into thirty high-resolution frames.</figcaption>
+  </figure>
+</div>
+
+<section id="abstract">
+  <div class="prose">
+    <h2>Abstract</h2>
+    <p>This paper presents a comparative analysis of a finite-difference numerical method and physics-informed neural network approaches for solving the problem of oil displacement by water from a thickness-averaged oil reservoir of complex structure penetrated by a system of injection and production wells. An enhanced physics-informed neural network (ePINN) is considered, in which the neural network approximates only the pressure field, whereas the water saturation field is computed using a conservative transport scheme. It is shown that the accuracy of ePINN decreases systematically as the distribution of the reservoir petro-physical properties becomes more complex, with the largest errors localized in the vicinity of wells and along the moving saturation fronts.</p>
+    <p>As an alternative, hybrid physics-informed super-resolution algorithms are investigated, which reconstruct high-resolution pressure and water saturation fields from low-resolution fields obtained by numerical methods. A new super-resolution model based on the Fourier neural operator (<b>PhySR-FNO</b>) is proposed for the oil displacement by water problem, taking into account flow and geometric parameters of the reservoir. During its training, the loss function includes physics-informed terms constructed from the governing flow equations. The results of multi-variant computational experiments show that hybrid super-resolution algorithms provide substantially higher reconstruction accuracy of the physical fields over the entire flow domain, including well neighborhoods and the region of the moving displacement front, compared with ePINN. The proposed PhySR-FNO model is the most efficient among the super-resolution methods considered.</p>
+  </div>
+</section>
+
+<section id="highlights" style="padding-top:8px">
+  <div class="stats">
+    <div class="stat"><div class="v">0.956</div><div class="l">IoU of the displacement front for PhySR-FNO on the most heterogeneous reservoir (Variant 5), against 0.716 for ePINN</div></div>
+    <div class="stat"><div class="v">≈56<small>%</small></div><div class="l">lower saturation error than PhySR, the strongest competing super-resolution model</div></div>
+    <div class="stat"><div class="v">&lt;0.1<small> s</small></div><div class="l">inference time per sample for PhySR-FNO (0.0906 s on an NVIDIA Tesla T4)</div></div>
+    <div class="stat"><div class="v">×2–×8</div><div class="l">spatial upscaling to a 256×256 grid, with ×3 temporal upscaling</div></div>
+  </div>
+</section>
+
+<hr class="sep">
+
+<section id="model">
+  <div class="prose">
+    <h2><span class="num">1</span>Two-phase flow in a thickness-averaged reservoir</h2>
+    <p>We consider an oil reservoir with impermeable top and bottom whose thickness \(H(x,y)\) is much smaller than its horizontal dimensions. The reservoir is penetrated by a system of vertical injection and production wells. Neglecting phase compressibility, capillary effects, gravity and changes in porosity and absolute permeability, the flow in the domain \(D\) is described by the thickness-averaged equations for pressure \(P\) and water saturation \(S\):</p>
+    <div class="eq">
+    $$\frac{\partial v_x}{\partial x}+\frac{\partial v_y}{\partial y}=0,\qquad
+      mH\frac{\partial S}{\partial t}+\frac{\partial v_{w,x}}{\partial x}+\frac{\partial v_{w,y}}{\partial y}=0,$$
+    $$\mathbf v=-HKK^*\nabla P,\qquad \mathbf v_w=f(S)\,\mathbf v,\qquad
+      K^*=\frac{K^*_w}{\mu_w}+\frac{K^*_o}{\mu_o},\qquad f=\frac{K^*_w}{\mu_w K^*},$$
+    </div>
+    <p>where \(K(x,y)\) and \(m(x,y)\) are the absolute permeability and dynamic porosity, \(\mu_w,\mu_o\) are the phase viscosities, \(f(S)\) is the Buckley–Leverett function, and \(K^*_w,K^*_o\) are power-law relative phase permeabilities bounded by the irreducible and limiting saturations \(S_*\) and \(S^*\). Injection and production wells operate at prescribed bottom-hole pressures, and the pressure \(P_\Gamma\) is prescribed on the outer boundary. Water saturation is set on injection wells and on the inflow part of the boundary.</p>
+    <p>The pressure equation is elliptic, while saturation transport is hyperbolic and develops <b>moving saturation jumps</b> at the displacement front. Their interaction with permeability interfaces controls the flow, and it is exactly these jumps that standard PINNs struggle to resolve.</p>
+  </div>
+  <figure class="mid">
+    <img src="static/img/reservoir_thickness.jpg" alt="Map of the spatial thickness distribution of a real heterogeneous oil reservoir with wells marked." loading="lazy">
+    <figcaption><b>Figure 1.</b> Fragment of the spatial thickness distribution \(H(x,y)\) of a heterogeneous oil reservoir. Lighter shades mean greater thickness. Light circles mark production wells; circles with a cross mark injection wells.</figcaption>
+  </figure>
+  <div class="prose">
+    <h3>Reference numerical solver</h3>
+    <p>The reference solutions come from a conservative finite-difference scheme on a uniform grid with well centers at grid nodes. Fluxes are approximated on a grid staggered by half a step, and correction factors \(\eta\) account for the logarithmic pressure behavior near wells. Water fluxes use direction-dependent fractional-linear and parabolic interpolation of cell-averaged saturations. The multivalued saturation at production wells is handled by sector cells along eight directions. The explicit upwind saturation update has the transportiveness property, and the time step is chosen as the largest one that satisfies the Courant condition near wells, where the flow velocity is highest.</p>
+  </div>
+</section>
+
+<hr class="sep">
+
+<section id="methods">
+  <div class="prose">
+    <h2><span class="num">2</span>Methods</h2>
+    <p>We compare two families of neural approaches against the numerical reference. <b>ePINN</b> replaces part of the solver with a network. The <b>super-resolution</b> models leave the numerics untouched and act as learned interpolators from coarse numerical solutions to fine ones:</p>
+    <div class="eq">$$\widehat{\mathbf u}^{HR}=\mathcal G_\theta\big(\mathbf u^{LR},\,\boldsymbol\xi\big),\qquad \mathbf u=[P,S],$$</div>
+    <p>where \(\boldsymbol\xi\) holds the static reservoir parameters: permeability, thickness and porosity maps, plus well coordinates and radii. After inference, pressure boundary conditions at wells and on the outer boundary are imposed explicitly, and saturation is clipped to \([S_*,S^*]\).</p>
+  </div>
+
+  <div class="prose">
+    <div class="cards">
+      <div class="card"><span class="tag">PINN baseline</span><h4>ePINN</h4><p>A gated residual network predicts only a bounded pressure correction \(\widehat P^{j+1}=P^{j}+C_P\tanh(\Delta\widehat P)\). Saturation is advanced by the conservative scheme. The loss combines a weighted residual of the pressure equation (with larger weights near wells and fronts) and a reference-data term.</p></div>
+      <div class="card"><span class="tag">SR baseline</span><h4>PhySR</h4><p>Temporal refinement with ConvLSTM on the low-resolution grid, followed by residual convolutional blocks with pixel-shuffle upsampling and a bicubic global skip. Trained with data and PDE-residual losses.</p></div>
+      <div class="card"><span class="tag">Diffusion baseline</span><h4>PiRD</h4><p>A UNet diffusion model generates only the high-frequency residual on top of the interpolated field, regularized by the discrete residual of the saturation transport equation.</p></div>
+      <div class="card"><span class="tag">FNO baseline</span><h4>DB-AFNO</h4><p>A dual-branch adaptive Fourier operator with Time2Vec and causal temporal encoding, adapted here to residual super-resolution. Trained on data only, so the contribution of physics terms can be isolated.</p></div>
+    </div>
+  </div>
+
+  <figure class="narrow">
+    <img src="static/img/epinn_scheme.jpg" alt="Flow chart of the combined ePINN algorithm: the network predicts pressure, a conservative scheme updates saturation." loading="lazy">
+    <figcaption><b>Figure 2.</b> Scheme of the combined ePINN algorithm. The decomposition is done at the level of equations rather than in space–time (cf. xPINNs).</figcaption>
+  </figure>
+
+  <div class="prose">
+    <h3 id="physr-fno"><span class="tag ours">Proposed</span><br>PhySR-FNO</h3>
+    <p>PhySR-FNO keeps the residual cascade idea of PhySR but replaces ConvLSTM temporal refinement with a stack of <b>Fourier neural operator</b> blocks. Low-resolution \(P\) and \(S\) are first lifted to the target grid (temporal + bicubic spatial upsampling), giving base fields \(\mathbf u_b=[P_b,S_b]\). Because pressure is smooth and globally coupled while saturation has sharp fronts, the two channels get their own normalization and convolutional encoders before being merged. A separate encoder processes the static fields \(K\), \(H\), \(m\) and fuses them with the dynamic features. This lets the model account for high-permeability channels, flow barriers and storage variations.</p>
+  </div>
+
+  <figure class="wide">
+    <img src="static/img/physr_fno_architecture.jpg" alt="PhySR-FNO architecture: low-resolution P and S are upsampled, encoded separately, fused with a static encoder of K, H, m, processed by four FNO blocks, and decoded by two output branches." loading="lazy">
+    <figcaption><b>Figure 3.</b> Architecture of the proposed PhySR-FNO model.</figcaption>
+  </figure>
+
+  <div class="prose">
+    <p>The fused features pass through four FNO blocks, each combining a spectral convolution over truncated Fourier modes with a local \(1\times1\) path and a residual connection. The blocks act as a joint spectral operator for pressure and saturation, providing nonlocal field-to-field interactions:</p>
+    <div class="eq">$$\mathbf f_{l+1}=\mathbf f_l+\mathcal A_l(\mathbf f_l),\quad l=1,\dots,4,\qquad
+      \widetilde{\mathbf u}^{HR}=\mathbf u_b+[\Delta P,\,\Delta S].$$</div>
+    <p>Two independent decoder branches predict the corrections \(\Delta P\) and \(\Delta S\). The training objective is a weighted sum of six terms, all evaluated after post-processing:</p>
+    <div class="eq">$$\mathcal L=\lambda_{\mathrm{rec}}\mathcal L_{\mathrm{rec}}+\lambda_{\nabla}\mathcal L_{\nabla}+\lambda_f\mathcal L_f+\lambda_r\mathcal L_r+\lambda_{id}\mathcal L_{id}+\lambda_{\mathrm{phys}}\mathcal L_{\mathrm{phys}}.$$</div>
+    <ul>
+      <li>\(\mathcal L_{\mathrm{rec}}\): \(L_1\) reconstruction of \(P\) and \(S\).</li>
+      <li>\(\mathcal L_{\nabla}\): gradient mismatch, weighted more for saturation (\(\alpha_S&gt;\alpha_P\)).</li>
+      <li>\(\mathcal L_f\): a differentiable front indicator \(\|\sigma(\varkappa(\widehat S-\theta))-\sigma(\varkappa(S-\theta))\|_1\).</li>
+      <li>\(\mathcal L_r,\ \mathcal L_{id}\): keep corrections bounded and consistent with the base interpolation.</li>
+      <li>\(\mathcal L_{\mathrm{phys}}\): residual of the saturation transport equation on interior cells \(\Omega_a\):</li>
+    </ul>
+    <div class="eq">$$\mathcal L_{\mathrm{phys}}=\Big\|\,mH\frac{\partial\widehat S}{\partial t}+\nabla_h\!\cdot\!\big(f(\widehat S)\,\widehat{\mathbf q}\big)\Big\|^2_{2,\Omega_a},\qquad
+      \widehat{\mathbf q}=-HKK^*(\widehat S)\,\nabla_h\widehat P.$$</div>
+    <p>To avoid gradient explosion early in training, the physics weight is switched on with a delay and ramped up quadratically: it is zero before epoch \(e_0\) and equals \(\lambda^{\max}_{\mathrm{phys}}\min(1,(e-e_0)/e_r)^2\) afterwards (we use \(e_0=28\), \(e_r=14\)).</p>
+  </div>
+</section>
+
+<hr class="sep">
+
+<section id="experiments">
+  <div class="prose">
+    <h2><span class="num">3</span>Experimental setup</h2>
+    <p>The test case is a 64 m × 64 m reservoir section with one injection and one production well (\(\mu_o=8.2\), \(\mu_w=1.2\) mPa·s, \(S_*=0.23\), \(S^*=0.9\), \(P_\Gamma=14\) MPa, \(P^I=16\) MPa, \(P^P=12\) MPa). Five variants of increasing heterogeneity are considered:</p>
+  </div>
+  <div class="tbl-wrap wide">
+    <table>
+      <caption>Five input-data variants, from nearly homogeneous to strongly heterogeneous</caption>
+      <thead><tr><th>Variant</th><th style="text-align:left">Structure</th><th>\(\lambda_K\)</th><th>\(\nu_K\)</th><th>\(\nu_m\)</th><th>Well distance</th></tr></thead>
+      <tbody>
+        <tr><td>1</td><td style="text-align:left;white-space:normal">Weakly heterogeneous, constant thickness; nearly radial front</td><td>≈2</td><td>0.12</td><td>0.05</td><td>≈36 m</td></tr>
+        <tr><td>2</td><td style="text-align:left;white-space:normal">Two permeability zones, interface midway between wells</td><td>≈20</td><td>0.45</td><td>0.12</td><td>≈36 m</td></tr>
+        <tr><td>3</td><td style="text-align:left;white-space:normal">Meandering high-permeability channel connecting the wells; fast water breakthrough</td><td>≈50</td><td>0.60</td><td>0.18</td><td>≈40 m</td></tr>
+        <tr><td>4</td><td style="text-align:left;white-space:normal">Low-permeability barrier between diagonal wells; two fronts bypass it</td><td>≈100</td><td>0.62</td><td>0.20</td><td>≈51 m</td></tr>
+        <tr><td>5</td><td style="text-align:left;white-space:normal">Variable thickness (\(\lambda_H\approx4\)), system of high-permeability channels around low-permeability zones</td><td>≈10³</td><td>0.90</td><td>0.30</td><td>≈36 m</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="note">\(\lambda_K=K_{\max}/K_{\min}\); \(\nu_K,\nu_m\) are the coefficients of variation of permeability and porosity.</p>
+
+  <figure class="narrow" style="max-width:640px">
+    <img src="static/img/variant5_inputs.jpg" alt="Four maps for Variant 5: reservoir thickness, permeability, porosity and initial water saturation with well markers." loading="lazy">
+    <figcaption><b>Figure 4.</b> Reservoir characteristics for Variant 5: (a) thickness \(H\), (b) permeability \(K\), (c) porosity \(m\), (d) initial water saturation \(S_0\). Yellow and red markers show the injection and production wells.</figcaption>
+  </figure>
+
+  <div class="prose">
+    <h3>Dataset and training</h3>
+    <p>High-resolution reference fields are computed on a \(256\times256\) grid. Low-resolution inputs are produced by spatial smoothing, non-overlapping averaging with factor \(s\in\{2,4,8\}\), and temporal subsampling with \(r_t=3\). Each sample contains 30 high-resolution frames and 10 low-resolution frames. The dataset holds 150 pairs split 112 / 23 / 15, and every model trains for up to 50 epochs. All super-resolution models share the same splits, inputs, static parameters and post-processing. Experiments ran on an Intel Core i7-12650H with two NVIDIA Tesla T4 GPUs (PyTorch, NumPy/SciPy, Numba, CuPy; ONNX export).</p>
+  </div>
+  <div class="tbl-wrap">
+    <table>
+      <caption>Optimizer settings</caption>
+      <thead><tr><th>Model</th><th style="text-align:left">Optimizer</th><th>Learning rate</th><th>Weight decay \(\beta\)</th></tr></thead>
+      <tbody>
+        <tr><td>ePINN</td><td style="text-align:left">Adam → L-BFGS</td><td>5×10⁻⁴</td><td>10⁻⁶</td></tr>
+        <tr class="ours"><td>PhySR-FNO</td><td style="text-align:left">AdamW</td><td>1.5×10⁻³</td><td>10⁻⁶</td></tr>
+        <tr><td>PhySR</td><td style="text-align:left">AdamW</td><td>1.5×10⁻³</td><td>10⁻⁶</td></tr>
+        <tr><td>PiRD</td><td style="text-align:left">AdamW</td><td>10⁻⁴</td><td>10⁻⁶</td></tr>
+        <tr><td>DB-AFNO</td><td style="text-align:left">AdamW</td><td>5×10⁻³</td><td>10⁻²</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<hr class="sep">
+
+<section id="results">
+  <div class="prose">
+    <h2><span class="num">4</span>Results</h2>
+
+    <h3>ePINN degrades as heterogeneity grows</h3>
+    <p>ePINN was evaluated on the same \(64\times64\) grid as the reference, with the same time step and Courant number (0.5). The pressure error stays at 4–7%, but saturation errors grow and front localization drops as the reservoir becomes more complex. The ePINN solution also lags behind: in Variants 1, 2 and 4 water breaks through to the producer later than in the reference, and in Variants 3 and 5 it does not reach the well at all within the simulated time.</p>
+  </div>
+  <div class="tbl-wrap">
+    <table>
+      <caption>ePINN against the numerical reference, Variants 1–5</caption>
+      <thead><tr><th>Variant</th><th>\(E_P\) (%)</th><th>\(E_S\) (%)</th><th>RMSE\(_S\)</th><th>MAE\(_S\)</th><th>IoU</th></tr></thead>
+      <tbody>
+        <tr><td>1</td><td>7.142</td><td>17.175</td><td>0.1029</td><td>0.0644</td><td>0.917</td></tr>
+        <tr><td>2</td><td>5.985</td><td>18.789</td><td>0.1093</td><td>0.0696</td><td>0.881</td></tr>
+        <tr><td>3</td><td>4.359</td><td>23.076</td><td>0.1211</td><td>0.0720</td><td>0.737</td></tr>
+        <tr><td>4</td><td>6.556</td><td>19.209</td><td>0.1217</td><td>0.0874</td><td>0.874</td></tr>
+        <tr><td>5</td><td>5.331</td><td>23.065</td><td>0.1247</td><td>0.0781</td><td>0.716</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <figure class="wide">
+    <img src="static/img/epinn_vs_reference.jpg" alt="Pressure and saturation fields for Variant 5 on a 64 by 64 grid from ePINN and the numerical method, with their absolute difference." loading="lazy">
+    <figcaption><b>Figure 5.</b> Dimensionless pressure \(P\) (upper row) and water saturation \(S\) (lower row) on the \(64\times64\) grid for Variant 5: (a) ePINN, (b) numerical method, (c) absolute difference. Errors concentrate near the wells and along the moving saturation fronts.</figcaption>
+  </figure>
+
+  <div class="prose">
+    <h3>PhySR-FNO across scaling factors</h3>
+    <p>On Variant 5, PhySR-FNO reconstructs \(256\times256\) fields from \(128^2\), \(64^2\) and \(32^2\) inputs. Accuracy decreases in a controlled way as the scaling factor grows, and the front IoU stays above 0.95 even at ×8.</p>
+  </div>
+  <div class="tbl-wrap wide">
+    <table>
+      <caption>PhySR-FNO on Variant 5 at different spatial scaling factors (mean ± std over the test set)</caption>
+      <thead><tr><th>Scale</th><th>\(E_P\) (%)</th><th>\(E_S\) (%)</th><th>RMSE\(_S\)</th><th>IoU</th><th>GMAE\(_S\) gain ↑</th></tr></thead>
+      <tbody>
+        <tr><td>×2</td><td>0.61 ± 0.09</td><td>1.151 ± 0.127</td><td>0.0078 ± 0.0013</td><td>0.988 ± 0.0020</td><td>0.00827 ± 0.00020</td></tr>
+        <tr><td>×4</td><td>1.13 ± 0.12</td><td>2.94 ± 0.33</td><td>0.0137 ± 0.0024</td><td>0.980 ± 0.0029</td><td>0.00776 ± 0.00028</td></tr>
+        <tr><td>×8</td><td>2.43 ± 0.39</td><td>6.03 ± 0.68</td><td>0.0279 ± 0.0040</td><td>0.956 ± 0.0093</td><td>0.00659 ± 0.00029</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="note">The GMAE\(_S\) column is the improvement over bicubic interpolation; positive values mean sharper, better-placed fronts than interpolation.</p>
+
+  <figure class="wide">
+    <img src="static/img/physr_fno_x4.jpg" alt="Pressure and saturation fields: low-resolution input, high-resolution numerical reference, PhySR-FNO reconstruction, and absolute error." loading="lazy">
+    <figcaption><b>Figure 6.</b> Pressure \(P\) (upper row) and water saturation \(S\) (lower row) at ×4 scaling: (a) low resolution, (b) high resolution (numerical method), (c) super-resolution (PhySR-FNO), (d) absolute error. The largest pressure error is near the injection well, and the saturation error sits on the moving front.</figcaption>
+  </figure>
+
+  <div class="prose">
+    <h3>Comparison with other physics-informed super-resolution models</h3>
+    <p>All models are evaluated in the hardest setting: Variant 5 with fine fields reconstructed from coarse inputs. PhySR-FNO has the lowest pressure and saturation errors. Compared with PhySR, the strongest competitor, it reduces the pressure error by about 61%, the saturation error by about 56% and the balanced error by about 58%. PiRD and DB-AFNO end up with <em>negative</em> GMAE gain: their saturation fronts are worse than plain interpolation.</p>
+  </div>
+
+  <div class="chart" id="sr-chart">
+    <p class="title">Relative reconstruction error by model (Variant 5)</p>
+    <p class="sub">Relative \(L_2\) error, %. Lower is better. Hover a bar for mean ± std.</p>
+    <div class="charts">
+      <div><h5>Pressure, \(E_P\)</h5><div data-metric="ep"></div></div>
+      <div><h5>Water saturation, \(E_S\)</h5><div data-metric="es"></div></div>
+    </div>
+    <div class="tip" role="tooltip"></div>
+  </div>
+
+  <div class="tbl-wrap wide">
+    <table>
+      <caption>Super-resolution models on Variant 5 (mean ± std)</caption>
+      <thead><tr><th>Model</th><th>\(E_P\) (%)</th><th>\(E_S\) (%)</th><th>RMSE\(_S\)</th><th>IoU</th><th>GMAE\(_S\) gain ↑</th></tr></thead>
+      <tbody>
+        <tr class="ours"><td>PhySR-FNO (ours)</td><td>2.43 ± 0.39</td><td>6.03 ± 0.68</td><td>0.03 ± 0.004</td><td>0.956 ± 0.009</td><td>0.00659 ± 0.00029</td></tr>
+        <tr><td>PhySR</td><td>6.30 ± 0.65</td><td>13.65 ± 0.90</td><td>0.06 ± 0.005</td><td>0.885 ± 0.028</td><td>0.00228 ± 0.00017</td></tr>
+        <tr><td>PiRD</td><td>20.82 ± 1.35</td><td>26.04 ± 3.12</td><td>0.12 ± 0.010</td><td>0.690 ± 0.098</td><td>−0.00871 ± 0.00191</td></tr>
+        <tr><td>DB-AFNO</td><td>11.12 ± 1.12</td><td>25.66 ± 1.02</td><td>0.13 ± 0.007</td><td>0.674 ± 0.019</td><td>−0.00542 ± 0.00039</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="prose">
+    <h3>Computational cost</h3>
+    <p>All neural models are many times faster than the numerical method. PhySR is the lightest model but less accurate. DB-AFNO has a latency similar to PhySR-FNO but uses more than twice the memory and about six times more parameters. PiRD is the slowest because of its iterative diffusion sampling. PhySR-FNO offers the best balance: under 0.1 s per sample and the best accuracy.</p>
+  </div>
+  <div class="tbl-wrap">
+    <table>
+      <caption>Inference cost of the super-resolution models</caption>
+      <thead><tr><th>Model</th><th>Time (s / sample)</th><th>Memory (MB)</th><th>Total params (M)</th><th>Trainable (M)</th></tr></thead>
+      <tbody>
+        <tr class="ours"><td>PhySR-FNO</td><td>0.0906</td><td>530.82</td><td>4.11</td><td>0.11</td></tr>
+        <tr><td>PhySR</td><td>0.0632</td><td>24.18</td><td>0.52</td><td>0.02</td></tr>
+        <tr><td>PiRD</td><td>0.3510</td><td>80.65</td><td>2.64</td><td>2.64</td></tr>
+        <tr><td>DB-AFNO</td><td>0.0830</td><td>1209.14</td><td>24.34</td><td>24.34</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<hr class="sep">
+
+<section id="conclusions">
+  <div class="prose">
+    <h2><span class="num">5</span>Conclusions</h2>
+    <ol class="contrib">
+      <li><b>Hybrid super-resolution outperforms PINN-based solving.</b> ePINN, in which a network approximates only the pressure while saturation is advanced by a conservative scheme, shows large saturation errors and poor front localization, concentrated near wells and along moving fronts. Its accuracy falls steadily as heterogeneity grows. Hybrid cascade super-resolution models reconstruct pressure and saturation much more accurately and preserve the front geometry across all tested scaling factors.</li>
+      <li><b>Physics-informed super-resolution with Fourier neural operators improves structural quality and physical fidelity.</b> PhySR-FNO gives the lowest pressure and saturation errors and the best front localization among PhySR, PiRD and DB-AFNO. The largest gain is in saturation, the transport-dominated field. It also offers the best trade-off between accuracy and computational cost.</li>
+    </ol>
+    <p>For real reservoirs with tens or hundreds of wells, hybrid super-resolution makes it possible to run the solver on coarser grids without losing accuracy, cutting computation time by tens of times. Future work will extend the approach to vertically heterogeneous fractured-porous reservoirs with bottom water, study adversarial training for structural and spectral accuracy, and apply super-resolution to contaminant migration in aquifers.</p>
+  </div>
+</section>
+
+<hr class="sep">
+
+<section id="citation">
+  <div class="prose">
+    <h2>Citation</h2>
+    <pre class="bib" id="bibtex"><button class="copy" type="button" data-copy="bibtex-text">Copy</button><code id="bibtex-text">@article{gamershmidt2026physrfno,
+  title   = {Numerical Method and Physics-Informed Neural Network Approaches
+             for Two-Phase Flow Problems in Heterogeneous Oil Reservoirs},
+  author  = {Gamershmidt, Sofia A. and Konyukhov, Ivan V. and Konyukhov, Vladimir M.},
+  journal = {IEEE Access},
+  year    = {2026}
+}</code></pre>
+    <h3>Acknowledgment</h3>
+    <p>This work was supported by the Ministry of Economic Development of the Russian Federation (agreement No. 139-10-2025-034 dd. 19.06.2025, IGK 000000C313925P4D0002).</p>
+  </div>
+</section>
+
+<footer>
+  <p>Research Center of the Artificial Intelligence Institute, Innopolis University.</p>
+  <p>Code: <a href="https://github.com/Gamershmidt/PhySR-FNO-superresolution-on-two-phase-water-oil-filtration-problem">github.com/Gamershmidt/PhySR-FNO-superresolution-on-two-phase-water-oil-filtration-problem</a></p>
+</footer>
+
+<script>
+// Bar charts: relative L2 error per model (Variant 5), values from the paper's comparison table.
+(function(){
+  var data = [
+    {m:'PhySR-FNO', ours:true, ep:[2.43,0.39], es:[6.03,0.68]},
+    {m:'PhySR',     ep:[6.30,0.65],  es:[13.65,0.90]},
+    {m:'DB-AFNO',   ep:[11.12,1.12], es:[25.66,1.02]},
+    {m:'PiRD',      ep:[20.82,1.35], es:[26.04,3.12]}
+  ];
+  var root = document.getElementById('sr-chart');
+  var tip = root.querySelector('.tip');
+  var max = 30; // shared scale for both panels so bar lengths are comparable
+  root.querySelectorAll('[data-metric]').forEach(function(panel){
+    var key = panel.getAttribute('data-metric');
+    var name = key === 'ep' ? 'E_P' : 'E_S';
+    data.forEach(function(d){
+      var v = d[key][0], s = d[key][1];
+      var row = document.createElement('div');
+      row.className = 'bar-row' + (d.ours ? ' ours' : '');
+      row.innerHTML = '<span class="lab">'+d.m+'</span>' +
+        '<span class="bar-track axis"><span class="bar" style="width:'+(v/max*82)+'%"></span>' +
+        '<span class="bar-val">'+v.toFixed(2)+'%</span></span>';
+      var track = row.querySelector('.bar-track');
+      track.setAttribute('aria-label', d.m+': '+name+' = '+v.toFixed(2)+' ± '+s.toFixed(2)+' %');
+      track.addEventListener('mousemove', function(e){
+        tip.innerHTML = '<b>'+d.m+'</b><br>'+name+' = '+v.toFixed(2)+' ± '+s.toFixed(2)+' %';
+        var r = root.getBoundingClientRect();
+        var x = e.clientX - r.left + 14, y = e.clientY - r.top - 44;
+        tip.style.left = Math.min(x, r.width - tip.offsetWidth - 8) + 'px';
+        tip.style.top = y + 'px';
+        tip.style.opacity = 1;
+      });
+      track.addEventListener('mouseleave', function(){ tip.style.opacity = 0; });
+      panel.appendChild(row);
+    });
+  });
+})();
+// Copy BibTeX
+document.querySelectorAll('[data-copy]').forEach(function(b){
+  b.addEventListener('click', function(){
+    var t = document.getElementById(b.getAttribute('data-copy')).innerText;
+    navigator.clipboard.writeText(t).then(function(){ b.textContent='Copied'; setTimeout(function(){b.textContent='Copy';},1500); });
+  });
+});
+</script>
+</body>
+</html>
